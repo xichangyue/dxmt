@@ -115,7 +115,8 @@ public:
     allow_raw_view = pDesc->MiscFlags & D3D11_RESOURCE_MISC_BUFFER_ALLOW_RAW_VIEWS;
     if (!(desc.BindFlags & kD3D11OutputBindFlags)) {
       auto dynamic_flags = flags;
-      dynamic_flags.set(BufferAllocationFlag::SuballocateFromOnePage);
+      if (desc.Usage == D3D11_USAGE_DEFAULT && (desc.BindFlags & D3D11_BIND_CONSTANT_BUFFER))
+        dynamic_flags.set(BufferAllocationFlag::SuballocateFromOnePage);
       dynamic_ = new DynamicBuffer(buffer_.ptr(), dynamic_flags);
     }
   }
