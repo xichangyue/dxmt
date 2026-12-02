@@ -4,6 +4,7 @@ on:
   push:
     branches:
     - main
+    - azur-pr251-cbuffer-single-init-queue
     tags:
     - 'v*'
   pull_request:
