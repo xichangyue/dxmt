@@ -140,7 +140,6 @@ jobs:
 
   setup-llvm-darwin:
     runs-on: macos-15-intel
-    needs: setup-llvm-project
     steps:
       - name: Cache LLVM Darwin Build
         id: cache-llvm-darwin
@@ -152,34 +151,15 @@ jobs:
           lookup-only: true
           path: ./toolchains/llvm-darwin
 
-      - name: Restore LLVM Project
-        if: steps.cache-llvm-darwin.outputs.cache-hit != 'true'
-        uses: actions/cache/restore@v5
-        with:
-          key: llvm-project-${{ env.LLVM_VERSION }}-macos
-          path: ./toolchains/llvm-project
-
-      - name: Build LLVM for Darwin (x86_64)
+      - name: Install LLVM for Darwin (x86_64)
         if: steps.cache-llvm-darwin.outputs.cache-hit != 'true'
         run: |
-          mkdir -p ./toolchains/llvm-darwin-build
-          cmake -B ./toolchains/llvm-darwin-build -S ./toolchains/llvm-project/llvm \
-            -DCMAKE_INSTALL_PREFIX="$(pwd)/toolchains/llvm-darwin" \
-            -DCMAKE_OSX_ARCHITECTURES=x86_64 \
-            -DLLVM_HOST_TRIPLE=x86_64-apple-darwin \
-            -DLLVM_ENABLE_ASSERTIONS=On \
-            -DLLVM_ENABLE_ZSTD=Off \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_CXX_FLAGS="-D_LIBCPP_KEEP_TRANSITIVE_INCLUDES_LLVM23" \
-            -DLLVM_TARGETS_TO_BUILD="" \
-            -DLLVM_BUILD_TOOLS=Off \
-            -DLLVM_INCLUDE_BENCHMARKS=Off \
-            -DBUG_REPORT_URL="https://github.com/3Shain/dxmt" \
-            -DPACKAGE_VENDOR="DXMT" \
-            -DLLVM_VERSION_PRINTER_SHOW_HOST_TARGET_INFO=Off \
-            -G Ninja
-          cmake --build ./toolchains/llvm-darwin-build
-          cmake --install ./toolchains/llvm-darwin-build
+          curl -fL --retry 3 \
+            https://github.com/llvm/llvm-project/releases/download/llvmorg-15.0.7/clang%2Bllvm-15.0.7-x86_64-apple-darwin21.0.tar.xz \
+            -o ./llvm-darwin.tar.xz
+          mkdir -p ./toolchains/llvm-darwin
+          tar -xJf ./llvm-darwin.tar.xz --strip-components 1 -C ./toolchains/llvm-darwin
+          rm ./llvm-darwin.tar.xz
 
       - name: Save Cache
         if: steps.cache-llvm-darwin.outputs.cache-hit != 'true'
