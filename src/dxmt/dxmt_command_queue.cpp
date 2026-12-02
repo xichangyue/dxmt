@@ -19,6 +19,7 @@
 
 #include "dxmt_command_queue.hpp"
 #include "Metal.hpp"
+#include "config/config.hpp"
 #include "dxmt_statistics.hpp"
 #include "util_env.hpp"
 #include "util_win32_compat.h"
