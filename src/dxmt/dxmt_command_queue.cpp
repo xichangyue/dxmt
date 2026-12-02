@@ -19,6 +19,7 @@
 
 #include "dxmt_command_queue.hpp"
 #include "Metal.hpp"
+#include "config/config.hpp"
 #include "dxmt_statistics.hpp"
 #include "util_env.hpp"
 #include "util_win32_compat.h"
@@ -55,6 +56,8 @@ CommandQueue::CommandQueue(WMT::Device device) :
     argument_encoding_ctx(*this, device, cmd_library),
     initializer(device),
     counter_pool(device) {
+  cpu_wait_for_resource_initialization_ =
+      Config::getInstance().getOption<bool>("d3d11.cpuWaitForResourceInitialization", false);
   for (unsigned i = 0; i < kCommandChunkCount; i++) {
     auto &chunk = chunks[i];
     chunk.queue = this;
@@ -152,9 +155,13 @@ CommandQueue::CommitChunkInternal(CommandChunk &chunk, uint64_t seq) {
   }
   }
 
+  if (chunk.resource_initializer_event_id && cpu_wait_for_resource_initialization_) {
+    initializer.wait(chunk.resource_initializer_event_id);
+  }
+
   auto cmdbuf = commandQueue.commandBuffer();
   chunk.attached_cmdbuf = cmdbuf;
-  if (chunk.resource_initializer_event_id) {
+  if (chunk.resource_initializer_event_id && !cpu_wait_for_resource_initialization_) {
     cmdbuf.encodeWaitForEvent(initializer.event(), chunk.resource_initializer_event_id);
   }
   chunk.encode(chunk.attached_cmdbuf, this->argument_encoding_ctx);
