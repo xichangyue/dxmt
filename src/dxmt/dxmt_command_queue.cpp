@@ -34,10 +34,15 @@ CommandChunk::allocate_cpu_heap(size_t size, size_t alignment) {
 }
 
 CommandQueue::CommandQueue(WMT::Device device) :
+    single_queue_resource_initialization_(
+        Config::getInstance().getOption<bool>("d3d11.singleQueueResourceInitialization", false)
+    ),
     encodeThread([this]() { this->EncodingThread(); }),
     finishThread([this]() { this->WaitForFinishThread(); }),
     device(device),
-    commandQueue(device.newCommandQueue(kCommandChunkCount)),
+    commandQueue(device.newCommandQueue(
+        kCommandChunkCount + (single_queue_resource_initialization_ ? kResourceInitializerChunks : 0)
+    )),
     shared_event_listener(SharedEventListener_create()),
     event_listener_thread([this]() { SharedEventListener_start(this->shared_event_listener); }),
     staging_allocator({
@@ -53,7 +58,7 @@ CommandQueue::CommandQueue(WMT::Device device) :
     reftracker_storage_allocator({}),
     cmd_library(device),
     argument_encoding_ctx(*this, device, cmd_library),
-    initializer(device),
+    initializer(device, single_queue_resource_initialization_ ? commandQueue : WMT::CommandQueue()),
     counter_pool(device) {
   for (unsigned i = 0; i < kCommandChunkCount; i++) {
     auto &chunk = chunks[i];
@@ -154,7 +159,7 @@ CommandQueue::CommitChunkInternal(CommandChunk &chunk, uint64_t seq) {
 
   auto cmdbuf = commandQueue.commandBuffer();
   chunk.attached_cmdbuf = cmdbuf;
-  if (chunk.resource_initializer_event_id) {
+  if (chunk.resource_initializer_event_id && !single_queue_resource_initialization_) {
     cmdbuf.encodeWaitForEvent(initializer.event(), chunk.resource_initializer_event_id);
   }
   chunk.encode(chunk.attached_cmdbuf, this->argument_encoding_ctx);

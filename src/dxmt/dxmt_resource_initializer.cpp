@@ -60,12 +60,12 @@ namespace dxmt {
     continue;                                                                                                          \
   }
 
-ResourceInitializer::ResourceInitializer(WMT::Device device) :
+ResourceInitializer::ResourceInitializer(WMT::Device device, WMT::CommandQueue upload_queue) :
     device_(device),
     gpu_command_heap_allocator(StagingBufferBlockAllocator(
         device, WMTResourceStorageModeManaged | WMTResourceHazardTrackingModeUntracked, false
     )) {
-  upload_queue_ = device.newCommandQueue(kResourceInitializerChunks);
+  upload_queue_ = upload_queue ? upload_queue : device.newCommandQueue(kResourceInitializerChunks);
   upload_queue_event_ = device.newSharedEvent();
 
   cpu_command_heap_size = kResourceInitializerCpuCommandHeapSize;

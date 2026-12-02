@@ -34,7 +34,7 @@ static_assert(kResourceInitializerChunks > 1);
 
 class ResourceInitializer {
 public:
-  ResourceInitializer(WMT::Device device);
+  ResourceInitializer(WMT::Device device, WMT::CommandQueue upload_queue = WMT::CommandQueue());
   ~ResourceInitializer();
 
   uint64_t initWithZero(BufferAllocation *buffer, uint64_t offset, uint64_t length);
