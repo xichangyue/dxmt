@@ -282,6 +282,8 @@ public:
     cpu_coherent.wait(seq);
   };
 
+  void EnqueueWaitForEvent(WMT::Event event, uint64_t value);
+
   std::tuple<WMT::Buffer, uint64_t>
   AllocateStagingBuffer(size_t size, size_t alignment) {
     auto [block, offset] = staging_allocator.allocate(ready_for_encode, cpu_coherent.signaledValue(), size, alignment);

@@ -39,6 +39,10 @@ private:
   D3DKMT_HANDLE local_kmt_ = 0;
   D3DKMT_HANDLE global_kmt_ = 0;
 
+  void submitSharedInitialization() {
+    this->m_parent->GetDXMTDevice().queue().initializer.flushToWait();
+  }
+
   using SRVBase =
       TResourceViewBase<tag_shader_resource_view<DeviceTexture<tag_texture>>>;
   class TextureSRV : public SRVBase {
@@ -299,6 +303,7 @@ public:
       return E_INVALIDARG;
     }
 
+    submitSharedInitialization();
     *pSharedHandle = reinterpret_cast<HANDLE>(global_kmt_);
     return S_OK;
   }
@@ -309,6 +314,8 @@ public:
     InitReturnPtr(pNTHandle);
     if (!local_kmt_)
       return E_INVALIDARG;
+
+    submitSharedInitialization();
 
     OBJECT_ATTRIBUTES attr = {};
     attr.Length = sizeof(attr);
@@ -345,6 +352,8 @@ public:
 
 struct SharedResourceData {
   char mach_port_name[54];
+  char initialization_event_name[54];
+  uint64_t initialization_event_value;
   D3D11_RESOURCE_DIMENSION dimension;
   union {
     D3D11_TEXTURE1D_DESC desc1d;
@@ -353,6 +362,30 @@ struct SharedResourceData {
   } desc;
   D3DKMT_HANDLE mutex_handle;
 };
+
+static bool
+SubmitSharedInitializationWait(MTLD3D11Device *pDevice, const SharedResourceData &runtimeData) {
+  if (!runtimeData.initialization_event_value)
+    return true;
+
+  mach_port_t mach_port;
+  if (!WMTBootstrapLookUp(runtimeData.initialization_event_name, &mach_port)) {
+    ERR("ImportSharedTexture: Failed to look up initialization event");
+    return false;
+  }
+
+  auto event = pDevice->GetMTLDevice().newSharedEventWithMachPort(mach_port);
+  if (!event) {
+    ERR("ImportSharedTexture: Failed to import initialization event");
+    return false;
+  }
+  if (event.signaledValue() < runtimeData.initialization_event_value) {
+    pDevice->GetDXMTDevice().queue().EnqueueWaitForEvent(
+        event, runtimeData.initialization_event_value
+    );
+  }
+  return true;
+}
 
 template <typename tag>
 HRESULT CreateDeviceTextureInternal(MTLD3D11Device *pDevice,
@@ -374,20 +407,24 @@ HRESULT CreateDeviceTextureInternal(MTLD3D11Device *pDevice,
   auto &initializer = pDevice->GetDXMTDevice().queue().initializer;
 
   auto initialize = [&](Rc<TextureAllocation> &&allocation) {
+    uint64_t initialization_seq = 0;
     texture->rename(std::move(allocation));
     if (!pInitialData) {
       for (auto sub : EnumerateSubresources(finalDesc)) {
-        initializer.initWithZero(texture.ptr(), texture->current(), sub.ArraySlice, sub.MipLevel);
+        initialization_seq = initializer.initWithZero(
+            texture.ptr(), texture->current(), sub.ArraySlice, sub.MipLevel
+        );
       }
     } else {
       for (auto sub : EnumerateSubresources(finalDesc)) {
         auto &data = pInitialData[sub.SubresourceId];
-        initializer.initWithData(
+        initialization_seq = initializer.initWithData(
             texture.ptr(), texture->current(), sub.ArraySlice, sub.MipLevel, data.pSysMem, data.SysMemPitch,
             data.SysMemSlicePitch, format_desc.Flag
         );
       }
     }
+    return initialization_seq;
   };
 
   auto shared_flag =
@@ -413,7 +450,7 @@ HRESULT CreateDeviceTextureInternal(MTLD3D11Device *pDevice,
       ERR("DeviceTexture: Failed to get mach port for shared texture");
       return E_FAIL;
     }
-    SharedResourceData runtimeData;
+    SharedResourceData runtimeData = {};
     MakeUniqueSharedName(runtimeData.mach_port_name);
     if (!WMTBootstrapRegister(runtimeData.mach_port_name, mach_port)) {
       ERR("DeviceTexture: Failed to register mach port for shared texture");
@@ -427,6 +464,20 @@ HRESULT CreateDeviceTextureInternal(MTLD3D11Device *pDevice,
       keyed_mutex = KeyedMutex::create(pDevice->GetMTLDevice());
     }
     runtimeData.mutex_handle = keyed_mutex ? keyed_mutex->globalHandle() : 0;
+
+    runtimeData.initialization_event_value = initialize(std::move(allocation));
+    if (runtimeData.initialization_event_value) {
+      auto initialization_port = initializer.sharedEvent().createMachPort();
+      if (!initialization_port) {
+        ERR("DeviceTexture: Failed to create initialization event port");
+        return E_FAIL;
+      }
+      MakeUniqueSharedName(runtimeData.initialization_event_name);
+      if (!WMTBootstrapRegister(runtimeData.initialization_event_name, initialization_port)) {
+        ERR("DeviceTexture: Failed to register initialization event port");
+        return E_FAIL;
+      }
+    }
 
     D3DKMT_CREATEALLOCATION create = {};
     create.hDevice = pDevice->GetLocalD3DKMT();
@@ -450,7 +501,6 @@ HRESULT CreateDeviceTextureInternal(MTLD3D11Device *pDevice,
       return E_FAIL;
     }
 
-    initialize(std::move(allocation));
     *ppTexture = reinterpret_cast<typename tag::COM_IMPL *>(
         ref(new DeviceTexture<tag>(&finalDesc, std::move(texture), create.hResource,
                                    create.hGlobalShare, std::move(keyed_mutex), pDevice))
@@ -578,6 +628,9 @@ ImportSharedTexture(MTLD3D11Device *pDevice, HANDLE hResource, REFIID riid, void
   destroy.hResource = open.hResource;
   D3DKMTDestroyAllocation(&destroy);
 
+  if (!SubmitSharedInitializationWait(pDevice, runtimeData))
+    return E_INVALIDARG;
+
   mach_port_t mach_port;
   if (!WMTBootstrapLookUp(runtimeData.mach_port_name, &mach_port)) {
     ERR("ImportSharedTexture: Failed to look up mach port");
@@ -669,6 +722,9 @@ ImportSharedTextureFromNtHandle(MTLD3D11Device *pDevice, HANDLE hResource, REFII
     destroyMutex.hKeyedMutex = open.hKeyedMutex;
     D3DKMTDestroyKeyedMutex(&destroyMutex);
   }
+
+  if (!SubmitSharedInitializationWait(pDevice, runtimeData))
+    return E_INVALIDARG;
 
   mach_port_t mach_port;
   if (!WMTBootstrapLookUp(runtimeData.mach_port_name, &mach_port)) {

@@ -68,6 +68,11 @@ public:
     return upload_queue_event_;
   }
 
+  WMT::SharedEvent
+  sharedEvent() {
+    return upload_queue_event_;
+  }
+
 private:
   uint64_t flushInternal();
 

@@ -230,6 +230,14 @@ CommandQueue::WaitForFinishThread() {
   return 0;
 }
 
+void
+CommandQueue::EnqueueWaitForEvent(WMT::Event external_event, uint64_t value) {
+  auto pool = WMT::MakeAutoreleasePool();
+  auto cmdbuf = commandQueue.commandBuffer();
+  cmdbuf.encodeWaitForEvent(external_event, value);
+  cmdbuf.commit();
+}
+
 void CommandQueue::Retain(uint64_t seq, Allocation* allocation) {
   auto &chunk = chunks[seq % kCommandChunkCount];
   auto &tracker = chunk.ref_tracker;
