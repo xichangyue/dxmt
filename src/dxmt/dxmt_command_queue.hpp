@@ -114,7 +114,8 @@ public:
     auto& statistics = enc.currentFrameStatistics();
     auto t0 = clock::now();
     list_enc.execute(enc);
-    attached_cmdbuf = cmdbuf;
+    if (attached_cmdbuf.handle != cmdbuf.handle)
+      attached_cmdbuf = cmdbuf;
     auto t1 = clock::now();
     readback = enc.flushCommands(cmdbuf, chunk_id, chunk_event_id);
     auto t2 = clock::now();
@@ -167,6 +168,7 @@ private:
   CpuFence frame_latency_fence_;
   std::atomic_bool stopped;
   bool single_queue_resource_initialization_;
+  bool inline_resource_initialization_;
 
   std::array<CommandChunk, kCommandChunkCount> chunks;
   uint64_t encoder_seq = 1;

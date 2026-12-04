@@ -56,6 +56,8 @@ public:
    */
   uint64_t flushToWait();
 
+  uint64_t flushIntoCommandBuffer(WMT::CommandBuffer cmdbuf);
+
   void
   wait(uint64_t seq_id, uint64_t timeout = -1) {
     if (cached_coherent_seq_id >= seq_id)

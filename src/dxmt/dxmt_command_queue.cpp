@@ -38,11 +38,13 @@ CommandQueue::CommandQueue(WMT::Device device) :
     single_queue_resource_initialization_(
         Config::getInstance().getOption<bool>("d3d11.singleQueueResourceInitialization", false)
     ),
+    inline_resource_initialization_(Config::getInstance().getOption<bool>("d3d11.inlineResourceInitialization", false)),
     encodeThread([this]() { this->EncodingThread(); }),
     finishThread([this]() { this->WaitForFinishThread(); }),
     device(device),
     commandQueue(device.newCommandQueue(
-        kCommandChunkCount + (single_queue_resource_initialization_ ? kResourceInitializerChunks : 0)
+        kCommandChunkCount +
+        (single_queue_resource_initialization_ || inline_resource_initialization_ ? kResourceInitializerChunks : 0)
     )),
     shared_event_listener(SharedEventListener_create()),
     event_listener_thread([this]() { SharedEventListener_start(this->shared_event_listener); }),
@@ -59,7 +61,10 @@ CommandQueue::CommandQueue(WMT::Device device) :
     reftracker_storage_allocator({}),
     cmd_library(device),
     argument_encoding_ctx(*this, device, cmd_library),
-    initializer(device, single_queue_resource_initialization_ ? commandQueue : WMT::CommandQueue()),
+    initializer(device,
+                single_queue_resource_initialization_ || inline_resource_initialization_
+                    ? commandQueue
+                    : WMT::CommandQueue()),
     counter_pool(device) {
   for (unsigned i = 0; i < kCommandChunkCount; i++) {
     auto &chunk = chunks[i];
@@ -103,7 +108,13 @@ CommandQueue::CommitCurrentChunk() {
   chunk.chunk_id = chunk_id;
   chunk.chunk_event_id = GetNextEventSeqId();
   chunk.frame_ = frame_count;
-  chunk.resource_initializer_event_id = initializer.flushToWait();
+  if (inline_resource_initialization_) {
+    auto cmdbuf = commandQueue.commandBuffer();
+    chunk.attached_cmdbuf = cmdbuf;
+    chunk.resource_initializer_event_id = initializer.flushIntoCommandBuffer(cmdbuf);
+  } else {
+    chunk.resource_initializer_event_id = initializer.flushToWait();
+  }
   auto& statistics = CurrentFrameStatistics();
   statistics.command_buffer_count++;
 #if ASYNC_ENCODING
@@ -158,9 +169,13 @@ CommandQueue::CommitChunkInternal(CommandChunk &chunk, uint64_t seq) {
   }
   }
 
-  auto cmdbuf = commandQueue.commandBuffer();
-  chunk.attached_cmdbuf = cmdbuf;
-  if (chunk.resource_initializer_event_id && !single_queue_resource_initialization_) {
+  WMT::CommandBuffer cmdbuf(chunk.attached_cmdbuf.handle);
+  if (!cmdbuf) {
+    cmdbuf = commandQueue.commandBuffer();
+    chunk.attached_cmdbuf = cmdbuf;
+  }
+  if (chunk.resource_initializer_event_id && !single_queue_resource_initialization_ &&
+      !inline_resource_initialization_) {
     cmdbuf.encodeWaitForEvent(initializer.event(), chunk.resource_initializer_event_id);
   }
   chunk.encode(chunk.attached_cmdbuf, this->argument_encoding_ctx);

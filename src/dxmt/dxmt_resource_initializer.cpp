@@ -413,6 +413,22 @@ ResourceInitializer::flushToWait() {
   return flushInternal();
 }
 
+uint64_t
+ResourceInitializer::flushIntoCommandBuffer(WMT::CommandBuffer cmdbuf) {
+  std::lock_guard<dxmt::mutex> lock(mutex_);
+
+  cached_coherent_seq_id = upload_queue_event_.signaledValue();
+  gpu_command_heap_allocator.free_blocks(cached_coherent_seq_id);
+  if (idle())
+    return 0;
+
+  auto seq_id = current_seq_id_++;
+  encode(cmdbuf);
+  cmdbuf.encodeSignalEvent(upload_queue_event_, seq_id);
+  reset();
+  return seq_id;
+}
+
 void
 ResourceInitializer::reset() {
   cpu_command_heap_offset = 0;
