@@ -180,6 +180,8 @@ public:
 
     preferred_max_frame_rate =
         Config::getInstance().getOption<int>("d3d11.preferredMaxFrameRate", 0);
+    force_preferred_max_frame_rate_ = Config::getInstance().getOption<bool>(
+        "d3d11.forcePreferredMaxFrameRate", false);
     wsi::WsiMode current_mode;
     if (wsi::getCurrentDisplayMode(monitor_, &current_mode) &&
         current_mode.refreshRate.denominator != 0 &&
@@ -778,11 +780,22 @@ public:
       return hr;
     }
 
-    double vsync_duration =
-        std::max(SyncInterval * 1.0 /
-                     (preferred_max_frame_rate ? preferred_max_frame_rate
-                                               : init_refresh_rate_),
-                 preferred_max_frame_rate ? 1.0 / preferred_max_frame_rate : 0);
+    double vsync_duration;
+    if (preferred_max_frame_rate && force_preferred_max_frame_rate_) {
+      vsync_duration = 1.0 / preferred_max_frame_rate;
+      if (SyncInterval != last_logged_sync_interval_) {
+        Logger::info(str::format(
+            "Present1: fixed frame rate ", preferred_max_frame_rate,
+            " FPS, game sync interval ", SyncInterval));
+        last_logged_sync_interval_ = SyncInterval;
+      }
+    } else {
+      vsync_duration = std::max(
+          SyncInterval * 1.0 /
+              (preferred_max_frame_rate ? preferred_max_frame_rate
+                                        : init_refresh_rate_),
+          preferred_max_frame_rate ? 1.0 / preferred_max_frame_rate : 0);
+    }
 
     auto &cmd_queue = device_->GetDXMTDevice().queue();
     auto chunk = cmd_queue.CurrentChunk();
@@ -1099,6 +1112,8 @@ private:
   DXGI_COLOR_SPACE_TYPE colorspace_ = DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709;
   double init_refresh_rate_ = DBL_MAX;
   int preferred_max_frame_rate = 0;
+  bool force_preferred_max_frame_rate_ = false;
+  UINT last_logged_sync_interval_ = ~0u;
   HUDState hud;
   Rc<Presenter> presenter;
   ModeSetGuard modeset_guard_;
