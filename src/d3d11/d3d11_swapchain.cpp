@@ -6,6 +6,7 @@
 #include "dxgi_object.hpp"
 #include "dxgi_output.hpp"
 #include "d3d11_context.hpp"
+#include "d3d11_frame_pacing.hpp"
 #include "dxmt_context.hpp"
 #include "dxmt_hud_state.hpp"
 #include "dxmt_statistics.hpp"
@@ -182,12 +183,25 @@ public:
         Config::getInstance().getOption<int>("d3d11.preferredMaxFrameRate", 0);
     force_preferred_max_frame_rate_ = Config::getInstance().getOption<bool>(
         "d3d11.forcePreferredMaxFrameRate", false);
+    adaptive_frame_pacing_ = Config::getInstance().getOption<bool>(
+        "d3d11.adaptiveFramePacing", false);
+    frame_pacing_game_refresh_rate_ = std::clamp(
+        Config::getInstance().getOption<int>(
+            "d3d11.framePacingGameRefreshRate", 60),
+        30, 240);
     wsi::WsiMode current_mode;
     if (wsi::getCurrentDisplayMode(monitor_, &current_mode) &&
         current_mode.refreshRate.denominator != 0 &&
         current_mode.refreshRate.numerator != 0) {
       init_refresh_rate_ = (double)current_mode.refreshRate.numerator /
                            (double)current_mode.refreshRate.denominator;
+    }
+
+    if (adaptive_frame_pacing_) {
+      Logger::info(str::format(
+          "D3D11 adaptive frame pacing: display ", init_refresh_rate_,
+          " Hz, game reference ", frame_pacing_game_refresh_rate_,
+          " Hz; SyncInterval 0 follows display refresh"));
     }
 
     handle_alt_tab_ = Config::getInstance().getOption<bool>("dxgi.handleAltTab", false);
@@ -781,7 +795,17 @@ public:
     }
 
     double vsync_duration;
-    if (preferred_max_frame_rate && force_preferred_max_frame_rate_) {
+    if (adaptive_frame_pacing_) {
+      vsync_duration = adaptive_frame_pacing_state_.frameDuration(
+          SyncInterval, init_refresh_rate_, frame_pacing_game_refresh_rate_);
+      if (SyncInterval != last_logged_sync_interval_) {
+        Logger::info(str::format(
+            "Present1: adaptive frame pacing, display ", init_refresh_rate_,
+            " Hz, game sync interval ", SyncInterval,
+            ", minimum duration ", vsync_duration * 1000.0, " ms"));
+        last_logged_sync_interval_ = SyncInterval;
+      }
+    } else if (preferred_max_frame_rate && force_preferred_max_frame_rate_) {
       vsync_duration = 1.0 / preferred_max_frame_rate;
       if (SyncInterval != last_logged_sync_interval_) {
         Logger::info(str::format(
@@ -1113,6 +1137,9 @@ private:
   double init_refresh_rate_ = DBL_MAX;
   int preferred_max_frame_rate = 0;
   bool force_preferred_max_frame_rate_ = false;
+  bool adaptive_frame_pacing_ = false;
+  double frame_pacing_game_refresh_rate_ = 60.0;
+  AdaptiveFramePacing adaptive_frame_pacing_state_;
   UINT last_logged_sync_interval_ = ~0u;
   HUDState hud;
   Rc<Presenter> presenter;
