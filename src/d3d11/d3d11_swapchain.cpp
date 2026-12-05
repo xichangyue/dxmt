@@ -23,6 +23,7 @@
 #include "wsi_window.hpp"
 #include "dxmt_info.hpp"
 #include "dxmt_presenter.hpp"
+#include <algorithm>
 #include <atomic>
 #include <cfloat>
 #include <format>
@@ -147,9 +148,20 @@ public:
                                  pDevice->GetDXMTDevice().queue().cmd_library,
                                  scale_factor, desc_.SampleDesc.Count));
 
-    frame_latency = kSwapchainLatency;
+    minimum_frame_latency_ = std::clamp(
+        Config::getInstance().getOption<int>("d3d11.minimumFrameLatency", 0),
+        0, static_cast<int>(DXGI_MAX_SWAP_CHAIN_BUFFERS));
+    frame_latency = std::max(
+        static_cast<uint32_t>(kSwapchainLatency), minimum_frame_latency_);
     present_semaphore_ = CreateSemaphore(nullptr, frame_latency,
                                          DXGI_MAX_SWAP_CHAIN_BUFFERS, nullptr);
+
+    if (minimum_frame_latency_) {
+      Logger::info(str::format(
+          "D3D11 swapchain frame latency: minimum ", minimum_frame_latency_,
+          ", buffers ", desc_.BufferCount, ", swap effect ",
+          desc_.SwapEffect, ", flags ", desc_.Flags));
+    }
 
     // without this flag, there is still a DXGIDevice level of frame latency control
     if (desc_.Flags & DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT) {
@@ -960,11 +972,16 @@ public:
     if (max_latency == 0 || max_latency > DXGI_MAX_SWAP_CHAIN_BUFFERS) {
       return E_INVALIDARG;
     }
-    if (max_latency > frame_latency) {
-      ReleaseSemaphore(present_semaphore_, max_latency - frame_latency,
+    const auto effective_latency = std::max(max_latency, minimum_frame_latency_);
+    if (effective_latency != max_latency) {
+      WARN("SetMaximumFrameLatency: raised requested swapchain latency from ",
+           max_latency, " to ", effective_latency);
+    }
+    if (effective_latency > frame_latency) {
+      ReleaseSemaphore(present_semaphore_, effective_latency - frame_latency,
                        nullptr);
     }
-    frame_latency = max_latency;
+    frame_latency = effective_latency;
 
     return S_OK;
   };
@@ -1078,6 +1095,7 @@ private:
   Com<IDXGIOutput1> target_;
   wsi::DXMTWindowState window_state_;
   uint32_t frame_latency;
+  uint32_t minimum_frame_latency_ = 0;
   DXGI_COLOR_SPACE_TYPE colorspace_ = DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709;
   double init_refresh_rate_ = DBL_MAX;
   int preferred_max_frame_rate = 0;

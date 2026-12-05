@@ -14,6 +14,7 @@
 #include "d3d11_query.hpp"
 #include "d3d11_swapchain.hpp"
 #include "d3d11_state_object.hpp"
+#include "config/config.hpp"
 #include "dxgi_interfaces.h"
 #include "../d3d10/d3d10_device.hpp"
 #include "dxmt_command_queue.hpp"
@@ -25,6 +26,8 @@
 #include <memory>
 #include "d3d11_4.h"
 #include "util_win32_compat.h"
+
+#include <algorithm>
 
 namespace dxmt {
 
@@ -1274,7 +1277,16 @@ public:
   }
 
   HRESULT STDMETHODCALLTYPE SetMaximumFrameLatency(UINT MaxLatency) override {
-    cmd_queue_.SetMaxLatency(MaxLatency);
+    const auto configured_minimum = std::clamp(
+        Config::getInstance().getOption<int>("d3d11.minimumFrameLatency", 0),
+        0, static_cast<int>(DXGI_MAX_SWAP_CHAIN_BUFFERS));
+    const auto effective_latency = std::max(
+        MaxLatency, static_cast<UINT>(configured_minimum));
+    if (effective_latency != MaxLatency) {
+      WARN("SetMaximumFrameLatency: raised requested latency from ",
+           MaxLatency, " to ", effective_latency);
+    }
+    cmd_queue_.SetMaxLatency(effective_latency);
     return S_OK;
   }
 
