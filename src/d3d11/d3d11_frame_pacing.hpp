@@ -11,8 +11,8 @@ class AdaptiveFramePacing {
 public:
   double
   frameDuration(uint32_t sync_interval, double display_refresh_rate, double game_refresh_rate) {
-    if (!std::isfinite(display_refresh_rate) || display_refresh_rate <= 1.0 || !std::isfinite(game_refresh_rate) ||
-        game_refresh_rate <= 1.0)
+    if (!std::isfinite(display_refresh_rate) || display_refresh_rate <= 1.0 || display_refresh_rate > 1000.0 ||
+        !std::isfinite(game_refresh_rate) || game_refresh_rate <= 1.0)
       return 0.0;
 
     if (sync_interval != sync_interval_ || std::abs(display_refresh_rate - display_refresh_rate_) > 0.01 ||

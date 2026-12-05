@@ -39,5 +39,7 @@ int main() {
   assert(invalid.frameDuration(1, 0.0, 60.0) == 0.0);
   assert(invalid.frameDuration(1, std::numeric_limits<double>::infinity(),
                                60.0) == 0.0);
+  assert(invalid.frameDuration(1, std::numeric_limits<double>::max(), 60.0) ==
+         0.0);
   return 0;
 }
