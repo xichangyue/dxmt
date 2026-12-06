@@ -64,6 +64,11 @@ DynamicBuffer::recycle(uint64_t current_seq_id, Rc<BufferAllocation> &&allocatio
 
 uint32_t
 DynamicBuffer::nextSuballocation() {
+  // A command list owns its recorded allocation until that list is released.
+  // Reusing a spare slot here lets a later execution of the same list reset
+  // the cursor and alias immediate-context updates that are still in flight.
+  if (owned_by_command_list_)
+    return 0;
   if (name_->hasSuballocatoin(name_suballocation_ + 1)) {
     return ++name_suballocation_;
   }
