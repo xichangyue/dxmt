@@ -1,4 +1,5 @@
 #include "dxmt_dynamic.hpp"
+#include "dxmt_ring_bump_allocator.hpp"
 #include "dxmt_texture.hpp"
 
 namespace dxmt {
@@ -29,6 +30,10 @@ DynamicBuffer::allocate(uint64_t coherent_seq_id) {
     auto entry = fifo.front();
     if (entry.will_free_at > coherent_seq_id) {
       break;
+    }
+    if (coherent_seq_id - entry.will_free_at > kStagingBlockLifetime) {
+      fifo.pop();
+      continue;
     }
     ret = std::move(entry.allocation);
     fifo.pop();
@@ -102,6 +107,10 @@ DynamicLinearTexture::allocate(uint64_t coherent_seq_id) {
     auto entry = fifo.front();
     if (entry.will_free_at > coherent_seq_id) {
       break;
+    }
+    if (coherent_seq_id - entry.will_free_at > kStagingBlockLifetime) {
+      fifo.pop();
+      continue;
     }
     ret = std::move(entry.allocation);
     fifo.pop();
