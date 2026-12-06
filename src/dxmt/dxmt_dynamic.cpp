@@ -23,6 +23,7 @@ Rc<BufferAllocation>
 DynamicBuffer::allocate(uint64_t coherent_seq_id) {
   std::lock_guard<dxmt::mutex> lock(mutex_);
   Rc<BufferAllocation> ret;
+  bool trimmed_stale = false;
   for (;;) {
     if (fifo.empty()) {
       break;
@@ -31,8 +32,9 @@ DynamicBuffer::allocate(uint64_t coherent_seq_id) {
     if (entry.will_free_at > coherent_seq_id) {
       break;
     }
-    if (coherent_seq_id - entry.will_free_at > kStagingBlockLifetime) {
+    if (!trimmed_stale && coherent_seq_id - entry.will_free_at > kStagingBlockLifetime) {
       fifo.pop();
+      trimmed_stale = true;
       continue;
     }
     ret = std::move(entry.allocation);
@@ -100,6 +102,7 @@ Rc<TextureAllocation>
 DynamicLinearTexture::allocate(uint64_t coherent_seq_id) {
   std::lock_guard<dxmt::mutex> lock(mutex_);
   Rc<TextureAllocation> ret;
+  bool trimmed_stale = false;
   for (;;) {
     if (fifo.empty()) {
       break;
@@ -108,8 +111,9 @@ DynamicLinearTexture::allocate(uint64_t coherent_seq_id) {
     if (entry.will_free_at > coherent_seq_id) {
       break;
     }
-    if (coherent_seq_id - entry.will_free_at > kStagingBlockLifetime) {
+    if (!trimmed_stale && coherent_seq_id - entry.will_free_at > kStagingBlockLifetime) {
       fifo.pop();
+      trimmed_stale = true;
       continue;
     }
     ret = std::move(entry.allocation);
